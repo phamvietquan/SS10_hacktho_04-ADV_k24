@@ -5,9 +5,11 @@ import {
   fetchHealth,
   fetchLoanDetail,
   fetchLoans,
+  fetchMemberReport,
   fetchMembers,
   pickUpLoan,
   renewLoan,
+  returnLoan,
 } from "./api/loansApi";
 
 const INITIAL_FORM = {
@@ -35,7 +37,11 @@ export default function App() {
   const [banner, setBanner] = useState(null);
   const [renewTarget, setRenewTarget] = useState(null);
   const [extraDays, setExtraDays] = useState(3);
+  const [returnTarget, setReturnTarget] = useState(null);
+  const [returnCondition, setReturnCondition] = useState("GOOD");
   const [historyPanel, setHistoryPanel] = useState(null);
+  const [reportRange, setReportRange] = useState({ from: "2026-12-01", to: "2026-12-21" });
+  const [reportData, setReportData] = useState(null);
 
   async function refreshList(nextFilters = filters) {
     try {
@@ -107,6 +113,36 @@ export default function App() {
     }
   }
 
+  async function handleReturnSubmit(event) {
+    event.preventDefault();
+    if (!returnTarget) return;
+    try {
+      const data = await returnLoan(returnTarget.id, returnCondition);
+      const l = data.loan;
+      const ptsText = l.pointsChange > 0 ? `+${l.pointsChange}` : `${l.pointsChange}`;
+      const damageText = l.damageFee > 0 ? `, phí hỏng nhẹ: ${money(l.damageFee)}` : "";
+      setBanner({
+        type: "ok",
+        text: `Đã trả phiếu #${l.id} (${l.returnCondition}) · Phạt trễ: ${money(l.lateFine)}${damageText} · Điểm: ${ptsText}`,
+      });
+      setReturnTarget(null);
+      await refreshList();
+    } catch (err) {
+      setBanner({ type: "err", text: err.message });
+    }
+  }
+
+  async function handleFetchReport(event) {
+    event.preventDefault();
+    try {
+      const data = await fetchMemberReport(reportRange.from, reportRange.to);
+      setReportData(data);
+      setBanner(null);
+    } catch (err) {
+      setBanner({ type: "err", text: err.message });
+    }
+  }
+
   function changeFilter(field, value) {
     const next = { ...filters, [field]: value };
     setFilters(next);
@@ -169,7 +205,7 @@ export default function App() {
         <table>
           <thead>
             <tr>
-              <th>ID</th><th>Sách</th><th>Thành viên</th><th>Ngày mượn</th><th>Hạn trả</th><th>Gia hạn</th><th>Phạt</th><th>Trạng thái</th><th>Hành động</th>
+              <th>ID</th><th>Sách</th><th>Thành viên</th><th>Ngày mượn</th><th>Hạn trả</th><th>Gia hạn</th><th>Phạt</th><th>Điểm / Tình trạng</th><th>Trạng thái</th><th>Hành động</th>
             </tr>
           </thead>
           <tbody>
@@ -181,7 +217,20 @@ export default function App() {
                 <td>{loan.borrowDate}</td>
                 <td>{loan.dueDate}</td>
                 <td>{loan.renewalCount} lần ({loan.renewedDays} ngày)</td>
-                <td>{money(loan.renewalFine + loan.lateFine)}</td>
+                <td>
+                  {money(loan.renewalFine + loan.lateFine)}
+                  {loan.damageFee > 0 && <div className="sub-note">Phí hỏng: {money(loan.damageFee)}</div>}
+                </td>
+                <td>
+                  {loan.status === "RETURNED" ? (
+                    <>
+                      <span>{loan.pointsChange > 0 ? `+${loan.pointsChange}` : loan.pointsChange} điểm</span>
+                      <div className="sub-note">{loan.returnCondition} · {loan.returnedDate}</div>
+                    </>
+                  ) : (
+                    "—"
+                  )}
+                </td>
                 <td>{STATUS_LABELS[loan.status] || loan.status}</td>
                 <td className="actions-cell">
                   {loan.status === "RESERVED" && (
@@ -190,16 +239,30 @@ export default function App() {
                     </button>
                   )}
                   {loan.status === "BORROWED" && (
-                    <button
-                      type="button"
-                      className="btn-sm"
-                      onClick={() => {
-                        setRenewTarget(loan);
-                        setExtraDays(3);
-                      }}
-                    >
-                      Gia hạn
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        className="btn-sm"
+                        onClick={() => {
+                          setReturnTarget(null);
+                          setRenewTarget(loan);
+                          setExtraDays(3);
+                        }}
+                      >
+                        Gia hạn
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-sm accent"
+                        onClick={() => {
+                          setRenewTarget(null);
+                          setReturnTarget(loan);
+                          setReturnCondition("GOOD");
+                        }}
+                      >
+                        Trả sách
+                      </button>
+                    </>
                   )}
                   <button
                     type="button"
@@ -231,6 +294,28 @@ export default function App() {
             </label>
             <button type="submit">Xác nhận gia hạn</button>
             <button type="button" className="secondary" onClick={() => setRenewTarget(null)}>
+              Đóng
+            </button>
+          </form>
+        </div>
+      )}
+
+      {returnTarget && (
+        <div className="card">
+          <h3>Trả sách phiếu #{returnTarget.id} — {returnTarget.book?.title}</h3>
+          <form className="inline-form" onSubmit={handleReturnSubmit}>
+            <label>
+              Tình trạng sách:{" "}
+              <select
+                value={returnCondition}
+                onChange={(e) => setReturnCondition(e.target.value)}
+              >
+                <option value="GOOD">GOOD (Bình thường)</option>
+                <option value="MINOR_DAMAGE">MINOR_DAMAGE (Hỏng nhẹ · phí 20% giá sách, -5 điểm)</option>
+              </select>
+            </label>
+            <button type="submit" className="accent">Xác nhận trả sách</button>
+            <button type="button" className="secondary" onClick={() => setReturnTarget(null)}>
               Đóng
             </button>
           </form>
@@ -272,6 +357,58 @@ export default function App() {
           )}
         </div>
       )}
+
+      <div className="card">
+        <h3>Báo cáo theo thành viên</h3>
+        <form className="inline-form report-form" onSubmit={handleFetchReport}>
+          <label>
+            Từ ngày{" "}
+            <input
+              type="date"
+              value={reportRange.from}
+              onChange={(e) => setReportRange({ ...reportRange, from: e.target.value })}
+            />
+          </label>
+          <label>
+            Đến ngày{" "}
+            <input
+              type="date"
+              value={reportRange.to}
+              onChange={(e) => setReportRange({ ...reportRange, to: e.target.value })}
+            />
+          </label>
+          <button type="submit">Xem báo cáo</button>
+        </form>
+        {reportData && (
+          <>
+            <div className="meta">
+              Khoảng ngày: {reportData.from} đến {reportData.to} (chỉ tính phiếu đã trả; tổng phạt = phạt gia hạn + phạt trễ)
+            </div>
+            {reportData.rows.length === 0 ? (
+              <div className="meta">Không có phiếu trả nào trong khoảng ngày này.</div>
+            ) : (
+              <table>
+                <thead>
+                  <tr>
+                    <th>Mã TV</th><th>Thành viên</th><th>Số phiếu đã trả</th><th>Số phiếu trả trễ</th><th>Tổng phạt</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {reportData.rows.map((row) => (
+                    <tr key={row.memberId}>
+                      <td>{row.memberId}</td>
+                      <td>{row.memberName}</td>
+                      <td>{row.returnedCount}</td>
+                      <td>{row.lateCount}</td>
+                      <td>{money(row.totalFine)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </>
+        )}
+      </div>
     </div>
   );
 }
