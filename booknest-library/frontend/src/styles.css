@@ -47,3 +47,6 @@ th { background: #f1f5f9; }
 .banner.err { background: #fee2e2; color: #991b1b; }
 .actions-cell { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .btn-sm { padding: 5px 8px; font-size: 13px; }
+.inline-form { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.panel-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.panel-header h3 { margin: 0; }
