@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { createLoan, fetchBooks, fetchHealth, fetchLoans, fetchMembers } from "./api/loansApi";
+import { createLoan, fetchBooks, fetchHealth, fetchLoans, fetchMembers, pickUpLoan } from "./api/loansApi";
 
 const INITIAL_FORM = {
   memberId: "1",
@@ -22,7 +22,7 @@ export default function App() {
   const [members, setMembers] = useState([]);
   const [loans, setLoans] = useState([]);
   const [form, setForm] = useState(INITIAL_FORM);
-  const [filters, setFilters] = useState({ status: "", keyword: "" });
+  const [filters, setFilters] = useState({ status: "", memberId: "", keyword: "" });
   const [banner, setBanner] = useState(null);
 
   async function refreshList(nextFilters = filters) {
@@ -53,6 +53,16 @@ export default function App() {
       const data = await createLoan({ ...form, memberId: Number(form.memberId), bookId: Number(form.bookId) });
       setBanner({ type: "ok", text: `Đã tạo phiếu mượn #${data.loan.id}, hạn trả ${data.loan.dueDate}` });
       setForm(INITIAL_FORM);
+      await refreshList();
+    } catch (err) {
+      setBanner({ type: "err", text: err.message });
+    }
+  }
+
+  async function handlePickup(loanId) {
+    try {
+      await pickUpLoan(loanId);
+      setBanner({ type: "ok", text: `Đã nhận sách cho phiếu #${loanId}` });
       await refreshList();
     } catch (err) {
       setBanner({ type: "err", text: err.message });
@@ -104,6 +114,14 @@ export default function App() {
               <option key={value} value={value}>{label}</option>
             ))}
           </select>
+          <select value={filters.memberId} onChange={(e) => changeFilter("memberId", e.target.value)}>
+            <option value="">Tất cả thành viên</option>
+            {members.map((member) => (
+              <option key={member.id} value={member.id}>
+                #{member.id} - {member.fullName}
+              </option>
+            ))}
+          </select>
           <input
             placeholder="Tìm theo tên sách"
             value={filters.keyword}
@@ -113,7 +131,7 @@ export default function App() {
         <table>
           <thead>
             <tr>
-              <th>ID</th><th>Sách</th><th>Thành viên</th><th>Ngày mượn</th><th>Hạn trả</th><th>Phạt</th><th>Trạng thái</th>
+              <th>ID</th><th>Sách</th><th>Thành viên</th><th>Ngày mượn</th><th>Hạn trả</th><th>Phạt</th><th>Trạng thái</th><th>Hành động</th>
             </tr>
           </thead>
           <tbody>
@@ -126,6 +144,13 @@ export default function App() {
                 <td>{loan.dueDate}</td>
                 <td>{money(loan.renewalFine + loan.lateFine)}</td>
                 <td>{STATUS_LABELS[loan.status] || loan.status}</td>
+                <td className="actions-cell">
+                  {loan.status === "RESERVED" && (
+                    <button type="button" onClick={() => handlePickup(loan.id)}>
+                      Nhận sách
+                    </button>
+                  )}
+                </td>
               </tr>
             ))}
           </tbody>
